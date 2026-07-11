@@ -2,7 +2,7 @@
 
 Two installable skills for turning git history into contribution artifacts:
 
-- `git-contribution-stats` builds a per-commit CSV and a self-contained HTML dashboard with commit counts, changed lines, activity over time, commit types, work rhythm, and module footprint.
+- `git-contribution-stats` builds a single self-contained HTML dashboard (double-click to open, no server) with commit counts, changed lines, activity over time, commit types, work rhythm, and module footprint — plus a hardcoded Key Numbers panel at the top for the exact headline figures.
 - `git-contribution-notes` builds Obsidian markdown notes that summarize a contributor's work as narrative contribution arcs instead of a commit-by-commit changelog.
 
 ## Install
@@ -46,19 +46,11 @@ Both skills resolve author identity variants from git history before generating 
 
 ### git-contribution-stats
 
-Generates exactly two files:
+Generates exactly one file:
 
-- `./git-contribution/stats.csv`
 - `./git-contribution/dashboard.html`
 
-The dashboard is dependency-free and reads the CSV from the same folder. Serve the output folder to view it:
-
-```bash
-cd git-contribution
-python3 -m http.server
-```
-
-Then open `http://localhost:8000/dashboard.html`.
+The dashboard is a single self-contained file: all data is embedded inline, so the user can just double-click it to open — no server, no build step, no external files. A hardcoded **Key Numbers** panel at the top surfaces the exact headline totals (commits, insertions, deletions, net LOC, files touched, active days, features delivered, date range) so they're trivially findable, with interactive charts below.
 
 ### git-contribution-notes
 

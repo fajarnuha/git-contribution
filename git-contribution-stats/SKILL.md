@@ -1,18 +1,17 @@
 ---
 name: git-contribution-stats
-description: Analyze a specific author's contribution statistics in a git repository (commit counts, lines of code, activity over time, features delivered, module footprint) and produce exactly two files - a CSV dataset and a single-file static HTML dashboard that visualizes it. Use this whenever the user asks for contribution stats, metrics, a contribution dashboard, "how much did I contribute", commit/LOC counts, activity charts, or any visual/quantitative summary of someone's work in a repo - even if they don't say "CSV", "HTML", or "dashboard" explicitly.
+description: Analyze a specific author's contribution statistics in a git repository (commit counts, lines of code, activity over time, features delivered, module footprint) and produce a single self-contained HTML dashboard that the user can double-click to open - no server, no build step, no external files. Use this whenever the user asks for contribution stats, metrics, a contribution dashboard, "how much did I contribute", commit/LOC counts, activity charts, or any visual/quantitative summary of someone's work in a repo - even if they don't say "HTML" or "dashboard" explicitly.
 ---
 
 # Git Contribution Stats Dashboard
 
 Extract one author's contribution statistics from git history and render them as
-a self-contained HTML dashboard backed by a CSV dataset.
+a single self-contained HTML dashboard that opens with a double-click.
 
-**Output contract — exactly two files, always:**
-- `./git-contribution/stats.csv` — one row per commit (the raw dataset)
-- `./git-contribution/dashboard.html` — a simple static page that fetches and
-  renders `stats.csv` from the same folder; no build step, no dependencies,
-  viewed by serving the folder (e.g. `python3 -m http.server`)
+**Output contract — exactly one file, always:**
+- `./git-contribution/dashboard.html` — a single self-contained page. All data
+  is embedded inline; it opens directly via `file://` (double-click) with no
+  server, no build step, and no external files or dependencies.
 
 ## Workflow
 
@@ -35,49 +34,66 @@ git log --author='<pattern>' --date=iso-strict \
   --pretty=format:'COMMIT|%h|%ad|%s' --numstat
 ```
 
-Parse with a script (not by eye) into one CSV row per commit. Exclude binary
+Parse with a script (not by eye) into one record per commit. Exclude binary
 files (numstat shows `-`) from line counts, and consider excluding obvious
 noise (lockfiles, generated code, vendored dirs) — note any exclusions in the
 dashboard footer.
 
-**CSV schema (fixed — the dashboard depends on these exact columns):**
+**Per-commit record fields (used to build the embedded dataset and the charts):**
 
-```csv
-hash,date,weekday,hour,subject,type,files_changed,insertions,deletions,top_dir
-a1b2c3d,2025-03-14,Fri,15,"feat: add checkout retry",feat,6,240,31,app/checkout
-```
-
+- `hash`, `date` (YYYY-MM-DD), `weekday`, `hour`, `subject`
 - `type`: derived from conventional-commit prefix (`feat`, `fix`, `refactor`,
   `docs`, `test`, `chore`); infer from the subject when no prefix exists
   ("add"/"implement" → feat, "fix"/"resolve" → fix, etc.); fall back to `other`.
+- `files_changed`, `insertions`, `deletions`
 - `top_dir`: the directory receiving the most changed lines in that commit
   (first 1–2 path segments).
-- Quote fields containing commas; escape embedded quotes per RFC 4180.
 
-### 3. Build the dashboard
+### 3. Build the single-file dashboard
 
 One HTML file, dependency-free: inline CSS, inline vanilla JS, charts rendered
-as inline SVG (no CDN scripts — the file must work fully offline).
+as inline SVG (no CDN scripts — the file must work fully offline via `file://`).
 
-**Data loading:** the HTML fetches the CSV from the same folder:
+**Data embedding (this is what makes it double-click-openable):** embed the
+per-commit dataset directly in the file — never `fetch()` an external CSV, since
+browsers block local fetches under `file://`. Put the raw rows in a
+`<script type="application/json" id="commits">…</script>` block (or an inline JS
+array), and read them synchronously on load:
 
 ```js
-const rows = parseCsv(await (await fetch('stats.csv')).text());
+const rows = JSON.parse(document.getElementById('commits').textContent);
 ```
 
-Keep it that simple — no embedded data, no file-input widgets. If the fetch
-fails (e.g. the file was opened via `file://`, where browsers block local
-fetches), render a friendly full-page message instead of a blank screen:
-"Serve this folder to view the dashboard: `python3 -m http.server` in
-`./git-contribution/`, then open http://localhost:8000/dashboard.html".
-All aggregation happens in JS from the CSV rows — never hardcode computed
-numbers into the markup, so regenerating `stats.csv` updates the dashboard
-with no HTML changes.
+**Key Numbers block (required, top of page, hardcoded):** the very first section
+below the header is a prominent, easy-to-scan panel of the headline totals with
+their exact values written directly into the markup as clearly-labeled values —
+so the user can double-click the file and immediately read the precise numbers
+without hovering a chart or opening a data file. Compute these while generating
+the file and write them in as literal, labeled values, for example:
 
-**Required sections:**
+```html
+<section id="key-numbers">
+  <div class="kn"><span class="kn-label">Total commits</span><span class="kn-value">4,278</span></div>
+  <div class="kn"><span class="kn-label">Insertions (+)</span><span class="kn-value">312,905</span></div>
+  <div class="kn"><span class="kn-label">Deletions (−)</span><span class="kn-value">148,220</span></div>
+  <div class="kn"><span class="kn-label">Net LOC</span><span class="kn-value">164,685</span></div>
+  <div class="kn"><span class="kn-label">Files touched</span><span class="kn-value">9,140</span></div>
+  <div class="kn"><span class="kn-label">Active days</span><span class="kn-value">612</span></div>
+  <div class="kn"><span class="kn-label">Features delivered</span><span class="kn-value">1,004</span></div>
+  <div class="kn"><span class="kn-label">Date range</span><span class="kn-value">2019-04-02 → 2025-06-30</span></div>
+</section>
+```
+
+Keep the embedded per-commit dataset as the source for the charts below, but the
+Key Numbers panel is intentionally hardcoded at generation time so the exact
+headline figures are trivially findable. Numbers formatted with thousands
+separators.
+
+**Required sections (in order):**
 1. **Header** — repo name, author, date range covered.
-2. **Summary cards** — total commits, total insertions, total deletions, net
-   LOC, files touched, active days, features delivered (count of `feat` commits).
+2. **Key Numbers** — the hardcoded headline panel described above: total commits,
+   total insertions, total deletions, net LOC, files touched, active days,
+   features delivered (count of `feat` commits), date range.
 3. **Activity over time** — commits per month as a bar or line chart.
 4. **LOC over time** — monthly insertions vs deletions.
 5. **Work rhythm** — weekday × hour heatmap built from `weekday`/`hour`.
@@ -86,18 +102,21 @@ with no HTML changes.
 8. **Footer** — generation date, identity variants matched, exclusions applied.
 
 **Design:** clean and restrained — one accent color, neutral grays, generous
-whitespace, system font stack, cards on a light background. Numbers formatted
-with thousands separators. Every chart needs axis labels and hover tooltips
-(`<title>` elements inside SVG shapes are sufficient).
+whitespace, system font stack, cards on a light background. Make the Key Numbers
+panel visually distinct (large values, grid of cards). Every chart needs axis
+labels and hover tooltips (`<title>` elements inside SVG shapes are sufficient).
 
 ### 4. Verify before finishing
 
-- Confirm the CSV row count equals the commit count from `git rev-list --count`.
+- Confirm the embedded record count equals the commit count from
+  `git rev-list --count`.
+- Confirm the hardcoded Key Numbers match what the embedded dataset aggregates
+  to (they must not drift — recompute both from the same parsed data).
 - Spot-check one month's commit total in the chart against
   `git log --author=... --since/--until --oneline | wc -l`.
-- Open-check the HTML by serving the folder (`python3 -m http.server`) and
-  confirming it renders with no console errors; the only network request
-  should be `stats.csv`. Tell the user this command when handing over.
+- Open-check by double-clicking `dashboard.html` (or opening the `file://` path):
+  it must render fully with no console errors and no network requests. Tell the
+  user they can just double-click the file — no server needed.
 
 ## Notes
 
@@ -106,5 +125,6 @@ with thousands separators. Every chart needs axis labels and hover tooltips
   "productivity").
 - For merge-heavy histories, add `--no-merges` to avoid double counting unless
   the user wants merges included.
-- If the repo is huge (>10k matching commits), still emit every row — CSV and
-  the aggregation JS handle it fine; just avoid rendering per-commit DOM elements.
+- If the repo is huge (>10k matching commits), still embed every record — the
+  inline dataset and aggregation JS handle it fine; just avoid rendering
+  per-commit DOM elements. The file may get large but stays a single document.
